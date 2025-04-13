@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Container, Spinner, Button } from "react-bootstrap";
-import { FaArrowDown, FaArrowUp } from "react-icons/fa";
+import { FaArrowDown, FaArrowUp, FaRedoAlt, FaChevronUp, FaChevronDown } from "react-icons/fa";
 
 const API_KEY = import.meta.env.VITE_YT_API_KEY;
 
@@ -16,25 +16,41 @@ const Home = () => {
     fetchVideoIds();
   }, []);
 
-  // Fetch video IDs and save them to localStorage
   const fetchVideoIds = async () => {
     setLoading(true);
-    try {
-      const response = await fetch(
-        `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=short&maxResults=10&q=kids+shorts&key=${API_KEY}`
-      );
-      const data = await response.json();
-      const ids = data.items.map((item) => item.id.videoId);
 
-      // Save the video IDs to localStorage if not already saved
-      if (!localStorage.getItem("videoIds")) {
-        localStorage.setItem("videoIds", JSON.stringify(ids));
+    try {
+      // Check if videoIds already exist in localStorage
+      const stored = localStorage.getItem("videoIds");
+      if (stored) {
+        const storedVideoIds = JSON.parse(stored);
+        setVideoIds(storedVideoIds);
+        setCurrentVideoIndex(Math.floor(Math.random() * storedVideoIds.length));
+        return;
       }
 
-      // Retrieve from localStorage
-      const storedVideoIds = JSON.parse(localStorage.getItem("videoIds"));
-      setVideoIds(storedVideoIds);
-      setCurrentVideoIndex(Math.floor(Math.random() * storedVideoIds.length)); // Start from a random video
+      let allVideoIds = [];
+      let nextPageToken = "";
+      const maxResults = 500;
+
+      do {
+        const response = await fetch(
+          `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=short&maxResults=${maxResults}&q=kids+shorts&key=${API_KEY}&pageToken=${nextPageToken}`
+        );
+
+        const data = await response.json();
+        console.log("data:", data);
+        const ids = data.items
+          .filter((item) => item.id.kind === "youtube#video" && item.id.videoId)
+          .map((item) => item.id.videoId);
+
+        allVideoIds.push(...ids);
+        nextPageToken = data.nextPageToken || "";
+      } while (nextPageToken && allVideoIds.length < 500);
+
+      localStorage.setItem("videoIds", JSON.stringify(allVideoIds));
+      setVideoIds(allVideoIds);
+      setCurrentVideoIndex(Math.floor(Math.random() * allVideoIds.length));
     } catch (error) {
       console.error("Error fetching YouTube Shorts:", error);
     } finally {
@@ -103,6 +119,11 @@ const Home = () => {
     setCurrentVideoIndex(prevIndex);
   };
 
+  const handleRefresh = async () => {
+    localStorage.removeItem("videoIds");
+    await fetchVideoIds();
+  };
+
   // Touch events for swiping
   const handleTouchStart = (e) => {
     touchStartY.current = e.touches[0].clientY;
@@ -164,13 +185,25 @@ const Home = () => {
 
           {/* Floating Buttons */}
           <div
-            className="position-absolute bottom-0 mb-4 w-100 d-flex justify-content-center gap-4 z-3"
+            className="position-absolute bottom-0 mb-4 w-100 d-flex justify-content-center gap-3"
             style={{ zIndex: 10 }}
           >
-            <button className="btn btn-sm btn-danger" onClick={handlePrevVideo}>
+            <button
+              className="btn btn-sm btn-warning d-flex align-items-center gap-1"
+              onClick={handleRefresh}
+            >
+              <FaRedoAlt /> Refresh
+            </button>
+            <button
+              className="btn btn-sm btn-primary d-flex align-items-center gap-1"
+              onClick={handlePrevVideo}
+            >
               <FaArrowUp /> Prev
             </button>
-            <button className="btn btn-sm btn-danger" onClick={handlePrevVideo}>
+            <button
+              className="btn btn-sm btn-primary d-flex align-items-center gap-1"
+              onClick={handleNextVideo}
+            >
               <FaArrowDown /> Next
             </button>
           </div>
