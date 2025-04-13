@@ -3,7 +3,6 @@ import { Container, Spinner, Button } from "react-bootstrap";
 import { FaArrowDown, FaArrowUp } from "react-icons/fa";
 
 const API_KEY = import.meta.env.VITE_YT_API_KEY;
-const LOCAL_STORAGE_KEY = "yt_video_ids";
 
 const Home = () => {
   const [videoIds, setVideoIds] = useState([]);
@@ -14,28 +13,28 @@ const Home = () => {
   const touchEndY = useRef(null);
 
   useEffect(() => {
-    const storedIds = localStorage.getItem(LOCAL_STORAGE_KEY);
-    if (storedIds) {
-      const parsedIds = JSON.parse(storedIds);
-      setVideoIds(parsedIds);
-      setCurrentVideoIndex(Math.floor(Math.random() * parsedIds.length));
-      setLoading(false);
-    } else {
-      fetchVideoIds();
-    }
+    fetchVideoIds();
   }, []);
 
+  // Fetch video IDs and save them to localStorage
   const fetchVideoIds = async () => {
     setLoading(true);
     try {
       const response = await fetch(
-        `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=short&maxResults=25&q=kids+shorts&key=${API_KEY}`
+        `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoDuration=short&maxResults=10&q=kids+shorts&key=${API_KEY}`
       );
       const data = await response.json();
-      const ids = data.items.map((item) => item.id.videoId).filter(Boolean);
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(ids));
-      setVideoIds(ids);
-      setCurrentVideoIndex(Math.floor(Math.random() * ids.length));
+      const ids = data.items.map((item) => item.id.videoId);
+
+      // Save the video IDs to localStorage if not already saved
+      if (!localStorage.getItem("videoIds")) {
+        localStorage.setItem("videoIds", JSON.stringify(ids));
+      }
+
+      // Retrieve from localStorage
+      const storedVideoIds = JSON.parse(localStorage.getItem("videoIds"));
+      setVideoIds(storedVideoIds);
+      setCurrentVideoIndex(Math.floor(Math.random() * storedVideoIds.length)); // Start from a random video
     } catch (error) {
       console.error("Error fetching YouTube Shorts:", error);
     } finally {
@@ -43,6 +42,7 @@ const Home = () => {
     }
   };
 
+  // Load YouTube API script
   useEffect(() => {
     const loadYTScript = () => {
       if (!window.YT) {
@@ -55,14 +55,14 @@ const Home = () => {
         loadPlayer();
       }
     };
-    if (videoIds.length > 0) loadYTScript();
+    loadYTScript();
   }, [videoIds]);
 
   useEffect(() => {
     if (window.YT && videoIds.length) {
       loadPlayer();
     }
-  }, [currentVideoIndex]);
+  }, [currentVideoIndex, videoIds]);
 
   const loadPlayer = () => {
     if (playerRef.current) {
@@ -84,31 +84,26 @@ const Home = () => {
         },
         onStateChange: (event) => {
           if (event.data === window.YT.PlayerState.ENDED) {
-            event.target.seekTo(0);
-            event.target.playVideo();
+            playerRef.current.seekTo(0);
+            playerRef.current.playVideo();
           }
         },
       },
     });
   };
 
-  const getRandomIndex = () => {
-    if (videoIds.length < 2) return 0;
-    let newIndex;
-    do {
-      newIndex = Math.floor(Math.random() * videoIds.length);
-    } while (newIndex === currentVideoIndex);
-    return newIndex;
-  };
-
   const handleNextVideo = () => {
-    setCurrentVideoIndex(getRandomIndex());
+    const nextIndex = (currentVideoIndex + 1) % videoIds.length;
+    setCurrentVideoIndex(nextIndex);
   };
 
   const handlePrevVideo = () => {
-    setCurrentVideoIndex(getRandomIndex());
+    const prevIndex =
+      (currentVideoIndex - 1 + videoIds.length) % videoIds.length;
+    setCurrentVideoIndex(prevIndex);
   };
 
+  // Touch events for swiping
   const handleTouchStart = (e) => {
     touchStartY.current = e.touches[0].clientY;
   };
@@ -122,7 +117,11 @@ const Home = () => {
     const deltaY = touchStartY.current - touchEndY.current;
 
     if (Math.abs(deltaY) > 50) {
-      deltaY > 0 ? handleNextVideo() : handlePrevVideo();
+      if (deltaY > 0) {
+        handleNextVideo();
+      } else {
+        handlePrevVideo();
+      }
     }
 
     touchStartY.current = null;
@@ -135,17 +134,17 @@ const Home = () => {
       className="bg-dark text-white p-0"
       style={{ height: "100vh", overflow: "hidden", position: "relative" }}
     >
-      <h2 className="position-absolute top-0 mt-2 w-100 text-center z-3">
+      <h2 className="position-absolute top-0 mt-3 w-100 text-center z-3">
         YouTube Shorts Viewer
       </h2>
 
-      {loading ? (
+      {loading || videoIds.length === 0 ? (
         <div className="d-flex justify-content-center align-items-center h-100">
           <Spinner animation="border" variant="light" />
         </div>
       ) : (
         <div
-          className="w-100 h-100 d-flex justify-content-center align-items-center"
+          className="w-100 h-100 d-flex justify-content-center align-items-center position-relative"
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
@@ -153,21 +152,27 @@ const Home = () => {
           <div
             id="yt-player"
             style={{
-              width: "100vw",
-              height: "100vh",
+              width: "100%",
+              height: "auto",
+              maxWidth: "100%",
+              maxHeight: "100%",
+              aspectRatio: "16/9", // Maintains the 16:9 aspect ratio
               border: "none",
               overflow: "hidden",
             }}
           ></div>
 
-          {/* Buttons */}
-          <div className="position-absolute bottom-0 mb-3 w-100 d-flex justify-content-center gap-4 z-3">
-            <Button variant="light" onClick={handlePrevVideo}>
+          {/* Floating Buttons */}
+          <div
+            className="position-absolute bottom-0 mb-4 w-100 d-flex justify-content-center gap-4 z-3"
+            style={{ zIndex: 10 }}
+          >
+            <button className="btn btn-sm btn-danger" onClick={handlePrevVideo}>
               <FaArrowUp /> Prev
-            </Button>
-            <Button variant="light" onClick={handleNextVideo}>
+            </button>
+            <button className="btn btn-sm btn-danger" onClick={handlePrevVideo}>
               <FaArrowDown /> Next
-            </Button>
+            </button>
           </div>
         </div>
       )}
